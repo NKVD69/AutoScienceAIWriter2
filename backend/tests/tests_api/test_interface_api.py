@@ -21,6 +21,7 @@ from app.models.review import CATEGORIES
 from app.rag import retriever
 from app.services import export_check, job_service, section_service, task_service
 from app.services.text_marks import locate
+from tests.tests_agents.test_plan_agent import arbre_valide
 from tests.tests_agents.test_reviewer_agent import finding, rapport
 from tests.tests_api.test_sections_api import (
     CLE_1,
@@ -470,7 +471,7 @@ async def test_past_exports_serve_only_declared_files(client) -> None:
 
 
 async def test_the_interface_is_served_beside_the_api(client) -> None:
-    for adresse in ("/", "/projets/3/manuscrit", "/../pyproject.toml"):
+    for adresse in ("/", "/projets/3/manuscrit"):
         assert "<title>ui</title>" in (await client.get(adresse)).text
     r = await client.get("/api/v1/inconnue")
     assert (r.status_code, r.json()["code"]) == (404, "NOT_FOUND")
@@ -504,3 +505,29 @@ def test_every_route_is_in_the_contract() -> None:
         for verbe in ops
     }
     assert exposes - declares - connus == set()
+
+
+async def test_rejected_plan_is_retried_with_the_reason(client, monkeypatch) -> None:
+    """Hors budget au premier essai : le motif revient au modèle, sans l'auteur."""
+    pid, *_ = await projet_pret(client)
+    trop_long, conforme = (json.dumps(arbre_valide(mots)) for mots in (5000, 1000))
+    backend = brancher_modele(monkeypatch, [trop_long, conforme])
+
+    r = await client.post(f"/api/v1/projects/{pid}/jobs", json={"kind": "plan"})
+    assert (await attendre(client, pid, r.json()["id"]))["status"] == "done"
+    assert "Budget de mots" in backend.users[1]
+
+
+async def test_plan_always_rejected_says_why(client, monkeypatch) -> None:
+    pid, *_ = await projet_pret(client)
+    brancher_modele(monkeypatch, [json.dumps(arbre_valide(5000))])
+
+    r = await client.post(f"/api/v1/projects/{pid}/jobs", json={"kind": "plan"})
+    job = await attendre(client, pid, r.json()["id"])
+    assert job["status"] == "failed"
+    assert "Budget de mots" in job["error"]
+
+
+async def test_unknown_address_is_an_error_even_with_the_interface(client) -> None:
+    for adresse in ("/adresse-inconnue", "/../pyproject.toml", "/..%2Fpyproject.toml"):
+        assert (await client.get(adresse)).status_code == 404

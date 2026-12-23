@@ -154,6 +154,7 @@ async def generate_plan(
     approved_sources: list[SourceDocument],
     user_problematique: str | None,
     target_words: int,
+    correction: str | None = None,
 ) -> PlanTree:
     """Génère et valide un plan. Un seul essai — la boucle appartient au graphe.
 
@@ -166,7 +167,7 @@ async def generate_plan(
     agent = PlanAgent(manager)
     state: GraphState = {  # type: ignore[typeddict-item]
         "project_id": project.id,
-        "last_error": None,
+        "last_error": correction,
         "retry_count": 0,
         "payload_json": {},
     }

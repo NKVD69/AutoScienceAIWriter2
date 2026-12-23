@@ -148,6 +148,9 @@ def mount_frontend(app: FastAPI, settings: Settings) -> None:
         if fichier.is_relative_to(racine) and fichier.is_file():
             return FileResponse(fichier)
         # Une adresse de l'interface (« /projets/3/manuscrit ») : Angular la lit.
+        # Toute autre adresse est une erreur, et doit le dire.
+        if chemin and chemin.split("/")[0] != "projets":
+            raise NotFoundError("Cette adresse n'existe pas.")
         return FileResponse(accueil, headers={"Cache-Control": "no-cache"})
 
 

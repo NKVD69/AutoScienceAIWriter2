@@ -28,7 +28,7 @@ from datetime import UTC, datetime
 
 import aiosqlite
 
-from app.core.errors import AppError, ConflictError, NotFoundError
+from app.core.errors import AppError, ConflictError, NotFoundError, ValidationFailedError
 from app.core.logging import get_logger
 from app.db.pool import get_pool
 from app.db.session import transaction
@@ -365,19 +365,35 @@ async def _manager():
 
 
 async def _work_plan(entry: _Entry) -> None:
+    from app.agents.breaker import MAX_GUARDRAIL_RETRIES
     from app.agents.plan_agent import generate_plan
     from app.api.v1.plan import _approved_sources
 
     job, conn = entry.job, entry.conn
     job.step = "writing"
     projet = await project_service.get(job.project_id)
-    arbre = await generate_plan(
-        manager=await _manager(),
-        project=projet,
-        approved_sources=await _approved_sources(conn),
-        user_problematique=job.request.problematique,
-        target_words=projet.target_words or 60_000,
-    )
+    manager, sources = await _manager(), await _approved_sources(conn)
+    # Un plan mal structuré ou hors budget est courant au premier essai : le
+    # motif du rejet est rendu au modèle, comme pour une section (US-202).
+    motif: str | None = None
+    for _ in range(MAX_GUARDRAIL_RETRIES):
+        try:
+            arbre = await generate_plan(
+                manager=manager,
+                project=projet,
+                approved_sources=sources,
+                user_problematique=job.request.problematique,
+                target_words=projet.target_words or 60_000,
+                correction=motif,
+            )
+            break
+        except ValueError as exc:
+            motif = str(exc)
+    else:
+        raise ValidationFailedError(
+            f"La machine n'a pas produit de plan utilisable en {MAX_GUARDRAIL_RETRIES} essais. "
+            f"Dernier motif : {motif}"
+        )
     await plan_service.save_tree(conn, job.project_id, arbre, PlanStatus.REVIEW)
     await task_service.update(conn, job.id, state=TaskState.PLAN_REVIEW, progress=1.0)
 
@@ -449,7 +465,10 @@ async def _work_export(entry: _Entry) -> None:
     job.export_name = rapport.directory.replace("\\", "/").rsplit("/", 1)[-1]
     if rapport.status == "ECHEC":
         raise ExportFailedError(
-            rapport.error or rapport.latex_error or "La compilation du document a échoué."
+            rapport.error
+            or rapport.latex_error
+            or "Quarto n'a produit aucun fichier. Pour un PDF, vérifiez que LaTeX est "
+            "installé (commande : quarto install tinytex)."
         )
     await task_service.update(conn, job.id, state=TaskState.EXPORTED, progress=1.0)
 
