@@ -16,9 +16,10 @@ from app.core.logging import get_logger
 from app.db import registry
 from app.db.pool import get_pool
 from app.models.review import ReviewReportOut
-from app.models.section import DraftSectionOut, SectionUpdate
+from app.models.section import DraftSectionOut, SectionUpdate, SectionVersion
 from app.models.source import Task, TaskState
-from app.services import review_service, section_service, task_service
+from app.services import claim_service, review_service, section_service, task_service
+from app.services.claim_service import ClaimOut
 
 logger = get_logger(__name__)
 router = APIRouter(tags=["sections"])
@@ -116,6 +117,60 @@ async def review(
 async def read_review(project_id: int, section_id: int) -> ReviewReportOut:
     conn = await _project_conn(project_id)
     return await review_service.last_report(conn, section_id)
+
+
+@router.post(
+    "/projects/{project_id}/sections/{section_id}/validate",
+    response_model=DraftSectionOut,
+    summary="Valider une section — porte humaine",
+)
+async def validate_section(project_id: int, section_id: int) -> DraftSectionOut:
+    """Appelé par l'auteur, et par lui seul. La file de travail ne l'appelle jamais."""
+    conn = await _project_conn(project_id)
+    return await section_service.validate(conn, project_id, section_id)
+
+
+@router.get(
+    "/projects/{project_id}/sections/{section_id}/claims",
+    response_model=list[ClaimOut],
+    summary="Nature et sources des affirmations d'une section",
+)
+async def read_claims(project_id: int, section_id: int) -> list[ClaimOut]:
+    conn = await _project_conn(project_id)
+    section = await section_service.get(conn, section_id)
+    return await claim_service.for_section(conn, section_id, section.content_qmd)
+
+
+@router.get(
+    "/projects/{project_id}/sections/{node_id}/versions",
+    response_model=list[SectionVersion],
+    summary="Versions d'un nœud, de la plus récente à la plus ancienne",
+)
+async def read_versions(project_id: int, node_id: int) -> list[SectionVersion]:
+    conn = await _project_conn(project_id)
+    return await section_service.version_list(conn, node_id)
+
+
+@router.post(
+    "/projects/{project_id}/sections/{section_id}/restore",
+    response_model=DraftSectionOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Reprendre une version antérieure",
+)
+async def restore(project_id: int, section_id: int) -> DraftSectionOut:
+    """Crée une nouvelle version au texte de celle-ci. Aucune n'est effacée."""
+    conn = await _project_conn(project_id)
+    return await section_service.restore(conn, project_id, section_id)
+
+
+@router.post(
+    "/projects/{project_id}/sections/{section_id}/citations/{citation_id}/withdraw",
+    response_model=DraftSectionOut,
+    summary="Confirmer le retrait d'une citation",
+)
+async def withdraw_citation(project_id: int, section_id: int, citation_id: int) -> DraftSectionOut:
+    conn = await _project_conn(project_id)
+    return await section_service.withdraw_citation(conn, project_id, section_id, citation_id)
 
 
 @router.get(

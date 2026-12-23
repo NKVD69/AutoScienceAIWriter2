@@ -7,9 +7,11 @@ défaut de ces modèles.
 
 from __future__ import annotations
 
+import json
 from enum import StrEnum
+from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 # Étiquette de langue BCP 47 simplifiée : `fr`, `en-GB`, `zh-Hans`. Définition
 # unique, reprise par le contrat et par la vérification faite à l'export.
@@ -64,3 +66,22 @@ class BackupResult(BaseModel):
     path: str
     size_bytes: int
     created_at: str
+
+
+LAYOUT_MAX_CHARS = 200_000
+
+
+class Layout(BaseModel):
+    """Disposition des panneaux, opaque pour le service (ADR-011).
+
+    `null` : la disposition par défaut. Bornée, car elle est écrite souvent.
+    """
+
+    layout: dict[str, Any] | None = None
+
+    @field_validator("layout")
+    @classmethod
+    def _taille(cls, valeur: dict[str, Any] | None) -> dict[str, Any] | None:
+        if valeur is not None and len(json.dumps(valeur)) > LAYOUT_MAX_CHARS:
+            raise ValueError("Disposition trop volumineuse.")
+        return valeur

@@ -12,7 +12,7 @@ sur un projet à la fois, deux ou trois lorsqu'il compare.
 from __future__ import annotations
 
 import asyncio
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from pathlib import Path
 
 import aiosqlite
@@ -20,7 +20,8 @@ import aiosqlite
 from app.core.config import get_settings
 from app.core.errors import ProjectNotFoundError
 from app.core.logging import get_logger
-from app.db.session import apply_pragmas, load_vec_extension
+from app.db.migrations.runner import run_migrations
+from app.db.session import align_project_id, apply_pragmas, load_vec_extension
 
 logger = get_logger(__name__)
 
@@ -35,6 +36,17 @@ class ConnectionPool:
         # un projet non encore ouvert créeraient sinon deux connexions dont
         # une serait perdue sans jamais être fermée.
         self._lock = asyncio.Lock()
+        # Projets dont un travail de fond tient la connexion. L'éviction LRU la
+        # fermerait sous ses pieds dès que d'autres projets sont consultés.
+        self._pinned: Counter[int] = Counter()
+
+    def pin(self, project_id: int) -> None:
+        self._pinned[project_id] += 1
+
+    def unpin(self, project_id: int) -> None:
+        self._pinned[project_id] -= 1
+        if self._pinned[project_id] <= 0:
+            del self._pinned[project_id]
 
     @property
     def open_count(self) -> int:
@@ -64,9 +76,17 @@ class ConnectionPool:
                 raise ProjectNotFoundError.file_missing(project_id, str(path))
 
             conn = await aiosqlite.connect(str(path))
-            conn.row_factory = aiosqlite.Row
-            await apply_pragmas(conn)
-            await load_vec_extension(conn)
+            try:
+                conn.row_factory = aiosqlite.Row
+                await apply_pragmas(conn)
+                await load_vec_extension(conn)
+                # Un projet créé par une version antérieure est mis à niveau ici :
+                # les migrations n'étaient appliquées qu'à la création.
+                await run_migrations(conn)
+                await align_project_id(conn, project_id)
+            except BaseException:
+                await conn.close()
+                raise
             self._connections[project_id] = conn
             logger.debug("Projet %s ouvert (%s connexions)", project_id, len(self._connections))
 
@@ -75,8 +95,14 @@ class ConnectionPool:
 
     async def _evict_if_needed(self) -> None:
         """Ferme les connexions les moins récemment utilisées. Appelé sous verrou."""
+        dernier = next(reversed(self._connections), None)
         while len(self._connections) > self._max_open:
-            evicted_id, evicted = self._connections.popitem(last=False)
+            evicted_id = next(
+                (i for i in self._connections if i not in self._pinned and i != dernier), None
+            )
+            if evicted_id is None:
+                return  # tout est occupé : dépasser la borne vaut mieux que couper
+            evicted = self._connections.pop(evicted_id)
             await evicted.close()
             logger.debug("Projet %s fermé par éviction LRU", evicted_id)
 

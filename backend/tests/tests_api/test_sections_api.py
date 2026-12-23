@@ -311,7 +311,9 @@ async def test_citations_persisted_as_verified(
 
     assert section["status"] == SectionStatus.REVIEWING
     assert section["version"] == 1
-    assert len(section["citations"]) == 1
+    # La seconde cle figure dans le texte sans affirmation qui la declare : elle
+    # est enregistree aussi, sans quoi la bibliographie l'ignorerait.
+    assert [c["bibtex_key"] for c in section["citations"]] == [CLE_1, CLE_2]
 
     citation = section["citations"][0]
     assert citation["verified"] is True
@@ -363,7 +365,7 @@ async def test_manual_edit_unverifies_removed_citations(
 
     assert r.status_code == 200
     assert r.json()["content_qmd"].startswith("Texte reecrit")
-    assert [c["verified"] for c in r.json()["citations"]] == [False]
+    assert [c["verified"] for c in r.json()["citations"]] == [False, False]
 
 
 async def test_manual_edit_keeps_citations_still_present(
@@ -380,7 +382,10 @@ async def test_manual_edit_keeps_citations_still_present(
         json={"content_qmd": f"Phrase remaniee, mais toujours sourcee [@{CLE_1}]."},
     )
 
-    assert [c["verified"] for c in r.json()["citations"]] == [True]
+    assert {c["bibtex_key"]: c["verified"] for c in r.json()["citations"]} == {
+        CLE_1: True,
+        CLE_2: False,
+    }
 
 
 async def test_manual_edit_never_deletes_citation_rows(

@@ -36,6 +36,7 @@ tags:
   - name: consent
   - name: audit
   - name: tasks
+  - name: jobs
 
 paths:
 
@@ -215,6 +216,25 @@ paths:
     parameters:
       - $ref: '#/components/parameters/ProjectId'
       - $ref: '#/components/parameters/SourceId'
+    patch:
+      tags: [sources]
+      summary: Corriger la fiche d'une source
+      description: |
+        Les métadonnées lues dans un PDF sont proposées ; l'auteur les corrige ici.
+        Un champ absent n'est pas touché, `null` efface un champ facultatif.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SourceUpdate' }
+      responses:
+        '200':
+          description: Source corrigée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SourceDocument' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
     delete:
       tags: [sources]
       summary: Supprimer une source
@@ -228,6 +248,23 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ConflictDetail' }
+
+  /projects/{projectId}/sources/{sourceId}/file:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/SourceId'
+    get:
+      tags: [sources]
+      summary: Fichier importé d'une source
+      responses:
+        '200':
+          description: PDF affiché dans le navigateur ; autre format téléchargé
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /projects/{projectId}/ingest:
     parameters:
@@ -561,6 +598,86 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/DraftSection' }
+        '409':
+          description: Version dépassée, ou citation non réglée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConflictDetail' }
+
+  /projects/{projectId}/sections/{sectionId}/claims:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/SectionId'
+    get:
+      tags: [sections]
+      summary: Nature et sources des affirmations d'une section
+      description: |
+        Liste vide pour une section rédigée avant que cette information soit
+        enregistrée.
+      responses:
+        '200':
+          description: Affirmations, dans l'ordre du rédacteur
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Claim' } }
+
+  /projects/{projectId}/sections/{nodeId}/versions:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/NodeId'
+    get:
+      tags: [sections]
+      summary: Versions d'un nœud, de la plus récente à la plus ancienne
+      responses:
+        '200':
+          description: Versions, sans leur texte
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/SectionVersion' } }
+
+  /projects/{projectId}/sections/{sectionId}/restore:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/SectionId'
+    post:
+      tags: [sections]
+      summary: Reprendre une version antérieure
+      responses:
+        '201':
+          description: Nouvelle version, au texte de celle demandée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DraftSection' }
+        '409':
+          description: Section détachée du plan
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConflictDetail' }
+
+  /projects/{projectId}/sections/{sectionId}/citations/{citationId}/withdraw:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/SectionId'
+      - name: citationId
+        in: path
+        required: true
+        schema: { type: integer }
+    post:
+      tags: [sections]
+      summary: Confirmer le retrait d'une citation
+      description: |
+        La citation n'est pas supprimée : elle cesse de bloquer l'export.
+      responses:
+        '200':
+          description: Section à jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DraftSection' }
+        '409':
+          description: La clé figure encore dans le texte
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConflictDetail' }
 
   /projects/{projectId}/code/propose:
     parameters:
@@ -711,6 +828,12 @@ paths:
                   items: { type: string, enum: [pdf, docx, html] }
                 include_ai_declaration: { type: boolean, default: true }
                 template: { type: string }
+                final:
+                  type: boolean
+                  default: false
+                  description: |
+                    Version finale : 409 `FINAL_NOT_READY` tant que
+                    /export/check relève un point à régler.
       responses:
         '202':
           description: Tâche d'export créée
@@ -722,6 +845,58 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ConflictDetail' }
+
+  /projects/{projectId}/export/check:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [export]
+      summary: Contrôle avant livraison
+      responses:
+        '200':
+          description: Ce qui bloque, et ce qu'il faut savoir
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExportCheck' }
+
+  /projects/{projectId}/exports:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [export]
+      summary: Livraisons passées
+      responses:
+        '200':
+          description: Livraisons, la plus récente en tête
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/ExportSummary' } }
+
+  /projects/{projectId}/exports/{name}/{filename}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - name: name
+        in: path
+        required: true
+        schema: { type: string }
+      - name: filename
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [export]
+      summary: Fichier d'une livraison
+      description: |
+        Seuls les fichiers déclarés par le rapport de la livraison sont servis.
+      responses:
+        '200':
+          description: PDF affiché ; Word et HTML téléchargés
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /projects/{projectId}/plagiarism/local:
     parameters:
@@ -893,6 +1068,122 @@ paths:
                   status: { type: string, enum: [VALIDE, ALTERE] }
                   entries_checked: { type: integer }
                   first_invalid_index: { type: integer, nullable: true }
+
+  /projects/{projectId}/layout:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [projects]
+      summary: Disposition des panneaux du projet
+      responses:
+        '200':
+          description: Disposition, ou `null` par défaut
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Layout' }
+    put:
+      tags: [projects]
+      summary: Enregistrer la disposition des panneaux
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Layout' }
+      responses:
+        '200':
+          description: Disposition enregistrée
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Layout' }
+
+  /projects/{projectId}/jobs:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [jobs]
+      summary: File de travail
+      responses:
+        '200':
+          description: Travaux actifs dans l'ordre de passage, puis les derniers terminés
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobQueue' }
+    post:
+      tags: [jobs]
+      summary: Ajouter un travail à la file
+      description: |
+        Répond aussitôt. Le travail continue sans client connecté ; un arrêt du
+        service le laisse `interrupted`, à relancer d'un geste. La file ne franchit
+        aucune porte humaine.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JobRequest' }
+      responses:
+        '202':
+          description: Travail inscrit
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        '409':
+          description: Refus prévisible, plan non validé ou travail déjà inscrit
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConflictDetail' }
+
+  /projects/{projectId}/jobs/paused:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    put:
+      tags: [jobs]
+      summary: Suspendre ou reprendre la file
+      description: |
+        Le travail en cours se termine ; les suivants attendent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [paused], properties: { paused: { type: boolean } } }
+      responses:
+        '200':
+          description: File à jour
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobQueue' }
+
+  /projects/{projectId}/jobs/{jobId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - name: jobId
+        in: path
+        required: true
+        schema: { type: integer }
+    delete:
+      tags: [jobs]
+      summary: Retirer ou arrêter un travail
+      responses:
+        '204':
+          description: Travail retiré
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /projects/{projectId}/jobs/{jobId}/retry:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - name: jobId
+        in: path
+        required: true
+        schema: { type: integer }
+    post:
+      tags: [jobs]
+      summary: Relancer un travail interrompu ou en échec
+      responses:
+        '202':
+          description: Nouveau travail inscrit
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Job' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /tasks/{taskId}:
     parameters:
@@ -1183,6 +1474,11 @@ components:
           type: string
           nullable: true
           enum: [NONE, DRAFTING, REVIEWING, VALIDATED, ORPHANED]
+        section_id:
+          type: integer
+          nullable: true
+          description: Dernière version rédigée du nœud.
+        quality_score: { type: number, nullable: true }
         children:
           type: array
           items: { $ref: '#/components/schemas/PlanNode' }
@@ -1226,6 +1522,7 @@ components:
           enum: [DRAFTING, GUARDRAIL, REVIEWING, CORRECTING, VALIDATED, ORPHANED]
         quality_score: { type: number, nullable: true, minimum: 0, maximum: 100 }
         version: { type: integer }
+        origin: { type: string, enum: [generated, manual, restored] }
         citations:
           type: array
           items: { $ref: '#/components/schemas/Citation' }
@@ -1244,6 +1541,11 @@ components:
         verified:
           type: boolean
           description: Une citation non vérifiée bloque l'export (ADR-007).
+        withdrawn_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Retrait confirmé par l'auteur ; la citation ne bloque plus.
 
     ResourceLimits:
       type: object
@@ -1396,6 +1698,179 @@ components:
         prev_hash: { type: string, nullable: true }
         hash: { type: string }
         created_at: { type: string, format: date-time }
+
+    SourceUpdate:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum: [article, book, thesis, report, standard, preprint, other]
+          description: Fixe aussi `is_preprint`.
+        title: { type: string, minLength: 1, maxLength: 1000 }
+        authors: { type: string, nullable: true }
+        year: { type: integer, nullable: true, minimum: 1000, maximum: 2200 }
+        doi: { type: string, nullable: true }
+        url: { type: string, nullable: true }
+        venue: { type: string, nullable: true }
+        is_preprint: { type: boolean }
+
+    SectionVersion:
+      type: object
+      required: [id, version, status, origin, words]
+      properties:
+        id: { type: integer }
+        version: { type: integer }
+        status: { type: string }
+        origin: { type: string, enum: [generated, manual, restored] }
+        words: { type: integer }
+        quality_score: { type: number, nullable: true }
+        generated_at: { type: string, format: date-time, nullable: true }
+        validated_at: { type: string, format: date-time, nullable: true }
+
+    Claim:
+      type: object
+      required: [id, ordinal, text, kind]
+      properties:
+        id: { type: integer }
+        ordinal: { type: integer }
+        text: { type: string }
+        kind: { type: string, enum: [sourced, synthesis, hypothesis, limitation] }
+        citation_keys: { type: array, items: { type: string } }
+        start:
+          type: integer
+          nullable: true
+          description: |
+            Position dans `content_qmd`, en unités UTF-16. Nulle si
+            l'affirmation n'y figure pas mot pour mot : aucune ressemblance
+            approchée n'est tentée.
+        end: { type: integer, nullable: true }
+        sources:
+          type: array
+          items:
+            type: object
+            required: [source_id, title, chunk_id, excerpt]
+            properties:
+              source_id: { type: integer }
+              title: { type: string }
+              authors: { type: string, nullable: true }
+              year: { type: integer, nullable: true }
+              is_preprint: { type: boolean }
+              chunk_id: { type: integer }
+              excerpt: { type: string }
+              page_start: { type: integer, nullable: true }
+              page_end: { type: integer, nullable: true }
+
+    ExportCheck:
+      type: object
+      required: [preview_ready, final_ready, issues]
+      properties:
+        preview_ready: { type: boolean }
+        final_ready: { type: boolean }
+        quarto_version: { type: string, nullable: true }
+        sections_total: { type: integer }
+        sections_validated: { type: integer }
+        sources_cited: { type: integer }
+        issues:
+          type: array
+          items:
+            type: object
+            required: [kind, blocks]
+            properties:
+              kind:
+                type: string
+                enum:
+                  - no_plan
+                  - plan_not_validated
+                  - quarto_missing
+                  - unverified_citation
+                  - unknown_key
+                  - missing_section
+                  - unvalidated_section
+                  - preprint_cited
+                  - source_without_year
+              blocks: { type: string, enum: [preview, final, none] }
+              node_id: { type: integer, nullable: true }
+              section_id: { type: integer, nullable: true }
+              source_id: { type: integer, nullable: true }
+              citation_id: { type: integer, nullable: true }
+              title: { type: string, nullable: true }
+              detail: { type: string, nullable: true }
+
+    ExportSummary:
+      type: object
+      required: [name, started_at, status, final, files]
+      properties:
+        name: { type: string }
+        started_at: { type: string, format: date-time }
+        status: { type: string, enum: [OK, PARTIEL, ECHEC] }
+        final: { type: boolean }
+        files: { type: array, items: { type: string } }
+        sections_included: { type: integer }
+        sections_missing: { type: integer }
+        error: { type: string, nullable: true }
+
+    Layout:
+      type: object
+      properties:
+        layout:
+          type: object
+          nullable: true
+          description: Opaque pour le service. `null` rétablit la disposition par défaut.
+
+    JobRequest:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [plan, draft, review, ingest, export] }
+        node_id: { type: integer, nullable: true, description: Requis pour `draft`. }
+        use_findings:
+          type: boolean
+          default: false
+          description: Réécrire d'après les remarques bloquantes et majeures.
+        instructions: { type: string, nullable: true, maxLength: 4000 }
+        then_review: { type: boolean, default: true }
+        section_id: { type: integer, nullable: true, description: Requis pour `review`. }
+        problematique: { type: string, nullable: true, maxLength: 1500 }
+        export:
+          type: object
+          nullable: true
+          description: Requis pour `export` ; même corps que POST /export.
+
+    Job:
+      type: object
+      required: [id, project_id, status, request, label, created_at]
+      properties:
+        id: { type: integer, description: Identifiant de la tâche persistée. }
+        project_id: { type: integer }
+        status:
+          type: string
+          enum: [queued, running, done, failed, cancelled, interrupted]
+        request: { $ref: '#/components/schemas/JobRequest' }
+        label: { type: string }
+        node_id: { type: integer, nullable: true }
+        target_words: { type: integer, nullable: true }
+        step:
+          type: string
+          nullable: true
+          enum: [writing, reviewing, indexing, compiling, null]
+        words: { type: integer, description: Mots comptés sur le flux du modèle. }
+        attempt: { type: integer }
+        progress: { type: number, minimum: 0, maximum: 1 }
+        created_at: { type: string, format: date-time }
+        started_at: { type: string, format: date-time, nullable: true }
+        finished_at: { type: string, format: date-time, nullable: true }
+        section_id: { type: integer, nullable: true }
+        export_name: { type: string, nullable: true }
+        warning: { type: string, nullable: true }
+        error: { type: string, nullable: true }
+
+    JobQueue:
+      type: object
+      required: [paused, jobs]
+      properties:
+        paused: { type: boolean }
+        busy_elsewhere: { type: boolean }
+        jobs: { type: array, items: { $ref: '#/components/schemas/Job' } }
 
     TaskState:
       type: string

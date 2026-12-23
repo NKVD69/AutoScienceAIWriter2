@@ -360,7 +360,8 @@ async def unverified_citations(conn: aiosqlite.Connection, section_ids: list[int
         SELECT c.id, c.draft_section_id, c.bibtex_key, c.source_id,
                substr(d.content_qmd, 1, 200)
         FROM citation c JOIN draft_section d ON d.id = c.draft_section_id
-        WHERE c.verified = 0 AND c.draft_section_id IN ({marques})
+        WHERE c.verified = 0 AND c.withdrawn_at IS NULL
+          AND c.draft_section_id IN ({marques})
         ORDER BY c.id
         """,
         section_ids,

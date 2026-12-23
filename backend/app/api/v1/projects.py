@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Response, status
 
-from app.models.project import BackupResult, Project, ProjectCreate, ProjectUpdate
-from app.services import project_service
+from app.models.project import BackupResult, Layout, Project, ProjectCreate, ProjectUpdate
+from app.services import job_service, project_service
 
 router = APIRouter(tags=["projects"])
 
@@ -46,6 +46,7 @@ async def update_project(project_id: int, payload: ProjectUpdate) -> Project:
 )
 async def delete_project(project_id: int) -> Response:
     """Déplace le projet en corbeille. Le fichier n'est jamais effacé."""
+    await job_service.cancel_project(project_id)
     await project_service.delete(project_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -57,3 +58,22 @@ async def delete_project(project_id: int) -> Response:
 )
 async def backup_project(project_id: int) -> BackupResult:
     return await project_service.backup(project_id)
+
+
+@router.get(
+    "/projects/{project_id}/layout",
+    response_model=Layout,
+    summary="Disposition des panneaux du projet",
+)
+async def read_layout(project_id: int) -> Layout:
+    return Layout(layout=await project_service.get_layout(project_id))
+
+
+@router.put(
+    "/projects/{project_id}/layout",
+    response_model=Layout,
+    summary="Enregistrer la disposition des panneaux",
+)
+async def save_layout(project_id: int, payload: Layout) -> Layout:
+    await project_service.set_layout(project_id, payload.layout)
+    return payload

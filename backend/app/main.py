@@ -14,14 +14,20 @@ import aiosqlite
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from app.api.v1 import router as api_v1_router
-from app.core.config import get_settings
-from app.core.errors import AppError, BackendUnavailableError, ModelNotFoundError
+from app.core.config import Settings, get_settings
+from app.core.errors import (
+    AppError,
+    BackendUnavailableError,
+    ModelNotFoundError,
+    NotFoundError,
+)
 from app.core.logging import configure_logging, get_logger
 from app.db.pool import reset_pool
 from app.llm.manager import build_manager
+from app.services import job_service
 
 logger = get_logger(__name__)
 
@@ -58,6 +64,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     yield
 
+    # Avant de fermer les fichiers : un travail en cours écrirait sur une
+    # connexion close. Il reste inscrit, et se relit « interrompu ».
+    await job_service.shutdown()
     # Les fichiers projet restent ouverts entre deux requêtes (US-101) :
     # les fermer à l'arrêt évite de laisser des -wal non repliés derrière soi.
     await reset_pool()
@@ -119,7 +128,30 @@ def create_app() -> FastAPI:
         )
 
     app.include_router(api_v1_router, prefix=settings.api_prefix)
+    mount_frontend(app, settings)
     return app
+
+
+def mount_frontend(app: FastAPI, settings: Settings) -> None:
+    """Sert l'interface compilée, si elle l'est. Déclarée après l'API."""
+    racine = settings.frontend_dir.resolve()
+    accueil = racine / "index.html"
+    if not accueil.is_file():
+        logger.info("Interface non compilée (%s) : seule l'API est servie", racine)
+        return
+
+    @app.get("/{chemin:path}", include_in_schema=False)
+    async def _interface(chemin: str) -> FileResponse:
+        if f"/{chemin}/".startswith(f"{settings.api_prefix}/"):
+            raise NotFoundError("Cette adresse n'existe pas dans l'API.")
+        fichier = (racine / chemin).resolve()
+        if fichier.is_relative_to(racine) and fichier.is_file():
+            return FileResponse(fichier)
+        # Une adresse de l'interface (« /projets/3/manuscrit ») : Angular la lit.
+        # Toute autre adresse est une erreur, et doit le dire.
+        if chemin and chemin.split("/")[0] != "projets":
+            raise NotFoundError("Cette adresse n'existe pas.")
+        return FileResponse(accueil, headers={"Cache-Control": "no-cache"})
 
 
 app = create_app()

@@ -153,6 +153,8 @@ class CitationOut(BaseModel):
     bibtex_key: str
     locator: str | None = None
     verified: bool
+    # Retrait confirmé par l'auteur : la ligne reste, elle ne bloque plus.
+    withdrawn_at: str | None = None
 
 
 class DraftSectionOut(BaseModel):
@@ -164,7 +166,29 @@ class DraftSectionOut(BaseModel):
     status: SectionStatus
     quality_score: float | None = None
     version: int
+    origin: str = "generated"
     citations: list[CitationOut] = []
+    generated_at: str | None = None
+    validated_at: str | None = None
+
+
+class SectionOrigin(StrEnum):
+    """Qui a écrit cette version."""
+
+    GENERATED = "generated"
+    MANUAL = "manual"
+    RESTORED = "restored"
+
+
+class SectionVersion(BaseModel):
+    """Une version d'un nœud, sans son texte."""
+
+    id: int
+    version: int
+    status: SectionStatus
+    origin: SectionOrigin
+    words: int
+    quality_score: float | None = None
     generated_at: str | None = None
     validated_at: str | None = None
 

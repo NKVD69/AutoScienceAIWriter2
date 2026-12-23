@@ -26,7 +26,9 @@ CREATE TABLE project (
   academic_level TEXT NOT NULL CHECK (academic_level IN ('master','ingenieur','doctorat','hdr')),
   target_words   INTEGER,
   created_at     TEXT NOT NULL,
-  updated_at     TEXT NOT NULL
+  updated_at     TEXT NOT NULL,
+  -- Disposition des panneaux (ADR-011, migration 009).
+  ui_layout_json TEXT
 );
 
 CREATE TABLE source_document (
@@ -71,7 +73,9 @@ CREATE TABLE plan (
   problematique TEXT NOT NULL,
   status        TEXT NOT NULL,
   version       INTEGER NOT NULL DEFAULT 1,
-  created_at    TEXT NOT NULL
+  created_at    TEXT NOT NULL,
+  research_questions_json TEXT NOT NULL DEFAULT '[]',
+  methodology_note        TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE plan_node (
@@ -100,7 +104,24 @@ CREATE TABLE draft_section (
   -- US-302 : comptes persistés à la rédaction, pour mesurer sourçage et
   -- complétude en Python plutôt que de les faire estimer par le modèle.
   claim_count         INTEGER NOT NULL DEFAULT 0,
-  sourced_claim_count INTEGER NOT NULL DEFAULT 0
+  sourced_claim_count INTEGER NOT NULL DEFAULT 0,
+  -- Migration 009 : qui a écrit cette version.
+  origin              TEXT NOT NULL DEFAULT 'generated'
+    CHECK (origin IN ('generated','manual','restored'))
+);
+
+-- Nature de chaque affirmation, telle que le rédacteur l'a déclarée et que les
+-- garde-fous l'ont acceptée (migration 009).
+CREATE TABLE claim (
+  id               INTEGER PRIMARY KEY,
+  draft_section_id INTEGER NOT NULL REFERENCES draft_section(id) ON DELETE CASCADE,
+  ordinal          INTEGER NOT NULL,
+  text             TEXT NOT NULL,
+  kind             TEXT NOT NULL
+    CHECK (kind IN ('sourced','synthesis','hypothesis','limitation')),
+  keys_json        TEXT NOT NULL DEFAULT '[]',
+  chunk_ids_json   TEXT NOT NULL DEFAULT '[]',
+  UNIQUE(draft_section_id, ordinal)
 );
 
 -- citation.source_id est en RESTRICT délibérément (spécifications §4.2) :
@@ -114,7 +135,9 @@ CREATE TABLE citation (
   chunk_id         INTEGER REFERENCES chunk(id) ON DELETE SET NULL,
   bibtex_key       TEXT NOT NULL,
   locator          TEXT,
-  verified         INTEGER NOT NULL DEFAULT 0 CHECK (verified IN (0,1))
+  verified         INTEGER NOT NULL DEFAULT 0 CHECK (verified IN (0,1)),
+  -- Retrait décidé par l'auteur (migration 009). La ligne reste.
+  withdrawn_at     TEXT
 );
 
 -- Relecture et score de qualité (US-302). Un rapport par version de section,

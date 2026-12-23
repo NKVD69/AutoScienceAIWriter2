@@ -190,6 +190,9 @@ class PlanNodeOut(BaseModel):
     level: int
     ordinal: int
     section_status: SectionStatus | None = None
+    # Dernière version rédigée du nœud : ce que GET /sections/{id} attend.
+    section_id: int | None = None
+    quality_score: float | None = None
     children: list[PlanNodeOut] = []
 
 

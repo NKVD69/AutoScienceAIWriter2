@@ -15,6 +15,7 @@ from pathlib import Path
 
 import aiosqlite
 from fastapi import APIRouter, File, Form, Query, Response, UploadFile, status
+from fastapi.responses import FileResponse
 
 from app.core.errors import ConflictError, NotFoundError, ProjectNotFoundError
 from app.core.logging import get_logger
@@ -23,7 +24,14 @@ from app.db.pool import get_pool
 from app.db.session import transaction
 from app.db.vector import ChunkHit
 from app.models.audit import AuditEventType
-from app.models.source import SearchRequest, SourceDocument, SourceKind, Task, TaskState
+from app.models.source import (
+    SearchRequest,
+    SourceDocument,
+    SourceKind,
+    SourceUpdate,
+    Task,
+    TaskState,
+)
 from app.rag.extractor import SUPPORTED_SUFFIXES, UnsupportedDocumentError, extract
 from app.rag.retriever import retrieve
 from app.services import audit_service, ingestion_service, task_service
@@ -155,7 +163,7 @@ async def import_source(
             "INSERT INTO source_document (project_id, kind, title, authors, doi, venue,"
             " is_preprint, file_path, sha256, imported_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
             (
-                1,
+                project_id,
                 str(SourceKind.ARTICLE),
                 title or proposees.get("title") or Path(file.filename or "source").stem,
                 proposees.get("authors"),
@@ -204,6 +212,74 @@ async def approve_source(project_id: int, source_id: int) -> SourceDocument:
     async with conn.execute(f"{_SELECT} WHERE id = ?", (source_id,)) as cur:
         row = await cur.fetchone()
     return await _row_to_source(conn, row)  # type: ignore[arg-type]
+
+
+@router.patch(
+    "/projects/{project_id}/sources/{source_id}",
+    response_model=SourceDocument,
+    summary="Corriger la fiche d'une source",
+)
+async def update_source(project_id: int, source_id: int, payload: SourceUpdate) -> SourceDocument:
+    """Les métadonnées lues dans un PDF sont proposées : l'auteur les corrige ici."""
+    conn, _ = await _project(project_id)
+    # Noms issus du modèle, jamais de la requête.
+    champs = {
+        nom: getattr(payload, nom)
+        for nom in SourceUpdate.model_fields
+        if nom in payload.model_fields_set
+    }
+    if "kind" in champs:
+        champs["is_preprint"] = payload.is_preprint
+    async with transaction(conn):
+        async with conn.execute(f"{_SELECT} WHERE id = ?", (source_id,)) as cur:
+            if await cur.fetchone() is None:
+                raise NotFoundError(f"Source {source_id} introuvable.", source_id=source_id)
+        if champs:
+            affectations = ", ".join(f"{nom} = ?" for nom in champs)
+            await conn.execute(
+                f"UPDATE source_document SET {affectations} WHERE id = ?",
+                (*champs.values(), source_id),
+            )
+            await audit_service.append(
+                conn,
+                project_id,
+                AuditEventType.STATE_TRANSITION,
+                {"source_id": source_id, "fiche_corrigee": sorted(champs)},
+                tx=True,
+            )
+    async with conn.execute(f"{_SELECT} WHERE id = ?", (source_id,)) as cur:
+        row = await cur.fetchone()
+    return await _row_to_source(conn, row)  # type: ignore[arg-type]
+
+
+@router.get(
+    "/projects/{project_id}/sources/{source_id}/file",
+    response_class=FileResponse,
+    summary="Fichier importé d'une source",
+)
+async def source_file(project_id: int, source_id: int) -> FileResponse:
+    """Le PDF s'ouvre dans le navigateur ; tout autre format est téléchargé."""
+    conn, ref = await _project(project_id)
+    async with conn.execute(
+        "SELECT file_path FROM source_document WHERE id = ?", (source_id,)
+    ) as cur:
+        row = await cur.fetchone()
+    if row is None:
+        raise NotFoundError(f"Source {source_id} introuvable.", source_id=source_id)
+    # Le chemin vient de la base, qu'un fichier projet reçu d'un tiers peut
+    # avoir remplie : seul le répertoire des sources du projet est servi.
+    chemin = Path(str(row[0] or "")).resolve()  # noqa: ASYNC240
+    racine = _sources_dir(ref).resolve()
+    if not chemin.is_relative_to(racine) or not chemin.is_file():
+        raise NotFoundError("Le fichier de cette source est absent du disque.", source_id=source_id)
+    pdf = chemin.suffix.lower() == ".pdf"
+    return FileResponse(
+        chemin,
+        media_type="application/pdf" if pdf else "application/octet-stream",
+        filename=chemin.name,
+        content_disposition_type="inline" if pdf else "attachment",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.delete(

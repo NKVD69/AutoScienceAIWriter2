@@ -1,0 +1,256 @@
+@import '@fontsource/archivo/400.css';
+@import '@fontsource/archivo/500.css';
+@import '@fontsource/archivo/600.css';
+@import '@fontsource/spectral/400.css';
+@import '@fontsource/spectral/400-italic.css';
+@import '@fontsource/spectral/500.css';
+
+:root {
+  --papier: #fbfaf7;
+  --panneau: #f4f2ed;
+  --creux: #eceae4;
+  --blanc: #ffffff;
+  --encre: #1b2430;
+  --encre-2: #3f454e;
+  --encre-3: #565c66;
+  --filet: #d8d6cf;
+  --contour: #8b8f96;
+  --lien: #24557a;
+  --vert: #2f6b54;
+  --vert-fond: #e4ede8;
+  --bleu: #3a5fa8;
+  --bleu-fond: #e9eef7;
+  --rouge: #a6402e;
+  --rouge-texte: #8f3424;
+  --ambre: #8a5a00;
+  --ui: Archivo, system-ui, sans-serif;
+  --prose: Spectral, Georgia, serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--papier);
+  color: var(--encre);
+  font: 400 15px/1.5 var(--ui);
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol {
+  margin: 0;
+}
+h1 {
+  font: 500 34px/1.2 var(--prose);
+  text-wrap: balance;
+}
+h2 {
+  font: 600 18px/1.3 var(--ui);
+}
+h3 {
+  font: 600 15px/1.4 var(--ui);
+}
+a {
+  color: var(--lien);
+}
+a:hover {
+  color: var(--encre);
+}
+:focus-visible {
+  outline: 2px solid var(--bleu);
+  outline-offset: 2px;
+}
+
+button,
+.bouton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--contour);
+  border-radius: 3px;
+  background: var(--papier);
+  color: var(--encre);
+  font: 500 14px/1.3 var(--ui);
+  text-decoration: none;
+  cursor: pointer;
+}
+button:hover:not(:disabled),
+.bouton:hover {
+  border-color: var(--encre);
+}
+button.principal {
+  border-color: var(--encre);
+  background: var(--encre);
+  color: var(--papier);
+}
+button.principal:hover:not(:disabled) {
+  background: #2d3949;
+}
+button.lien {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--lien);
+  font-weight: 400;
+  text-align: left;
+  text-decoration: underline;
+}
+button.lien:hover:not(:disabled) {
+  color: var(--encre);
+}
+button:disabled {
+  border-color: #b9bbbf;
+  background: var(--creux);
+  color: var(--encre-3);
+  cursor: not-allowed;
+}
+button.lien:disabled {
+  background: none;
+}
+
+label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+  font-size: 14px;
+}
+input:not([type='checkbox']),
+select,
+textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--contour);
+  border-radius: 3px;
+  background: var(--blanc);
+  color: var(--encre);
+  font: 400 15px/1.5 var(--ui);
+}
+textarea {
+  padding: 10px 12px;
+  resize: vertical;
+}
+.case {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin: 0;
+  font-weight: 400;
+  font-size: 15px;
+}
+.case input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--encre);
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  max-width: 1296px;
+  margin: 0 auto;
+  padding: 36px 32px 48px;
+}
+.colonnes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 32px 40px;
+}
+.discret {
+  color: var(--encre-3);
+  font-size: 14px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.cadre {
+  padding: 22px 24px;
+  border: 1px solid var(--filet);
+  border-radius: 4px;
+  background: var(--blanc);
+}
+.liste {
+  margin: 0;
+  padding: 0;
+  border-bottom: 1px solid var(--filet);
+  list-style: none;
+}
+.liste > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  padding: 16px 0;
+  border-top: 1px solid var(--filet);
+}
+.liste > li > .corps {
+  flex: 1 1 300px;
+  min-width: 0;
+}
+.fort {
+  font-weight: 600;
+}
+.pile {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Nature des affirmations : la forme du trait porte le sens, la couleur le double. */
+.n-sourced {
+  text-decoration: underline solid var(--vert) 2px;
+}
+.n-synthesis {
+  text-decoration: underline dotted #4a4a4a 2px;
+}
+.n-hypothesis {
+  text-decoration: underline wavy var(--bleu) 1.5px;
+}
+.n-limitation {
+  text-decoration: underline dashed var(--rouge) 2px;
+}
+[class^='n-'],
+[class*=' n-'] {
+  text-underline-offset: 5px;
+}
+
+.alerte button {
+  min-height: 0;
+}
+
+app-notice:empty {
+  display: none;
+}
+
+.hors-ecran,
+input.hors-ecran {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .page {
+    padding: 24px 18px 40px;
+  }
+  h1 {
+    font-size: 28px;
+  }
+}

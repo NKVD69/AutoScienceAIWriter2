@@ -15,6 +15,9 @@ license = { text = "Proprietary" }
 dependencies = [
   "fastapi>=0.115",
   "uvicorn[standard]>=0.30",
+  # Exigé par FastAPI pour l'import de fichiers (`UploadFile`). Sans lui, le
+  # service ne démarre pas sur une installation propre.
+  "python-multipart>=0.0.9",
   "pydantic>=2.7",
   "pydantic-settings>=2.3",
   "aiosqlite>=0.20",
