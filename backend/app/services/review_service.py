@@ -357,6 +357,14 @@ async def review_once(
     except ValueError as exc:
         raise SectionReviewError(str(exc)) from exc
 
+    # L'auteur a pu retoucher le texte pendant que le modèle le lisait : ses
+    # constats porteraient alors sur des phrases qui n'existent plus.
+    if int((await _section_row(conn, section_id))[3]) != version:
+        raise SectionReviewError(
+            "Le texte a été modifié pendant la relecture. Relancer la relecture sur "
+            "la version courante."
+        )
+
     mesures = DeterministicMeasures(
         measured_words=len(content_qmd.split()),
         target_words=target,

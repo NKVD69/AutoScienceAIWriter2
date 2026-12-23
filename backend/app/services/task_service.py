@@ -105,15 +105,17 @@ async def update(
     if actuelle is None:
         raise ValueError(f"Tâche {task_id} inconnue.")
 
-    charge = {"progress": progress if progress is not None else actuelle.progress}
-    if last_error is not None:
-        charge["last_error"] = last_error
-    elif actuelle.last_error is not None:
-        charge["last_error"] = actuelle.last_error
-
     nouvel_etat = state or actuelle.state
     # Transaction propre, pour la même raison que `create`.
     async with transaction(conn):
+        # Relue dans la transaction et complétée, jamais reconstruite : la file de
+        # travail y range la description de la tâche (`job_service`).
+        async with conn.execute("SELECT payload_json FROM task WHERE id = ?", (task_id,)) as cur:
+            charge = json.loads((await cur.fetchone())[0] or "{}")
+        if progress is not None:
+            charge["progress"] = progress
+        if last_error is not None:
+            charge["last_error"] = last_error
         await conn.execute(
             "UPDATE task SET state = ?, payload_json = ?, updated_at = ? WHERE id = ?",
             (str(nouvel_etat), json.dumps(charge), _now(), task_id),
@@ -195,3 +197,8 @@ def drain(task_id: int) -> list[TaskEvent]:
 
 def reset_queues() -> None:
     _queues.clear()
+
+
+def forget(task_id: int) -> None:
+    """Oublie la file d'une tâche terminée, qui resterait sinon en mémoire."""
+    _queues.pop(task_id, None)

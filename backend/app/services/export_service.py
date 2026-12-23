@@ -42,7 +42,7 @@ from app.core.errors import AppError
 from app.core.logging import get_logger
 from app.db.session import transaction
 from app.export import quarto
-from app.export.assembler import AssembledDocument, assemble
+from app.export.assembler import AssembledDocument, assemble, flatten
 from app.export.bibliography import BibEntry, build_bibliography, includable_sections
 from app.models.audit import AuditEventType
 from app.models.plan import PlanOut
@@ -97,6 +97,9 @@ class ExportRequest(BaseModel):
     formats: list[Format] = Field(min_length=1)
     include_ai_declaration: bool = True
     template: str = DEFAULT_TEMPLATE
+    # Version finale : refusée tant que `export_check` relève un point à régler.
+    # Un aperçu, lui, montre les sections manquantes au lieu de les exiger.
+    final: bool = False
 
     @field_validator("template")
     @classmethod
@@ -130,6 +133,8 @@ class ExportReport(BaseModel):
     duration_s: float = 0.0
     quarto_version: str = ""
     status: str = "OK"
+    # Absent des rapports antérieurs : ceux-là n'ont jamais été contrôlés.
+    final: bool = False
 
 
 def _horodatage() -> str:
@@ -278,7 +283,11 @@ async def prepare(
     # Avant toute écriture : une langue invalide lève ici.
     config = await asyncio.to_thread(render_config, plan, projet, requete.formats, requete.template)
 
-    sections_par_noeud = await includable_sections(conn)
+    # Bornées au plan courant. Un plan régénéré laisse derrière lui les textes
+    # du précédent : ils ne figurent pas dans le document, et une citation
+    # non vérifiée y bloquait pourtant l'export, sans rien à montrer à l'auteur.
+    noeuds = {n.id for n in flatten(plan.nodes)}
+    sections_par_noeud = {n: s for n, s in (await includable_sections(conn)).items() if n in noeuds}
     section_ids = sorted(sections_par_noeud.values())
 
     # Avant toute écriture : une citation non vérifiée lève ici.
@@ -297,6 +306,7 @@ async def prepare(
         formats=list(requete.formats),
         template=requete.template,
         include_ai_declaration=requete.include_ai_declaration,
+        final=requete.final,
         sections_included=[
             {"node_id": n.node_id, "title": n.title, "words": n.words} for n in document.included()
         ],
@@ -322,6 +332,10 @@ async def run_export(
     figures_dir: Path | None = None,
 ) -> ExportReport:
     """Pipeline complet : bibliographie, assemblage, compilation, rapport."""
+    if requete.final:
+        from app.services import export_check
+
+        await export_check.assert_final(conn, project_id)
     async with transaction(conn):
         await audit_service.append(
             conn,

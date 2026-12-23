@@ -184,6 +184,38 @@ async def transaction(conn: aiosqlite.Connection) -> AsyncIterator[aiosqlite.Con
             _tenues.reset(jeton)
 
 
+async def align_project_id(conn: aiosqlite.Connection, project_id: int) -> None:
+    """Donne à la ligne `project` l'identifiant que le registre lui connaît.
+
+    Les services écrivent `project_id` tel que l'API le reçoit, et les tables
+    le référencent par clé étrangère. Or chaque fichier numérotait son projet 1 :
+    dès le deuxième projet, plan, tâche et consentement violaient la contrainte.
+
+    Le journal d'audit n'est pas touché : son chaînage couvre ce qui y est écrit.
+    """
+    async with conn.execute("SELECT id FROM project ORDER BY id LIMIT 1") as cur:
+        row = await cur.fetchone()
+    if row is None or int(row[0]) == project_id:
+        return
+    # `foreign_keys` est ignoré à l'intérieur d'une transaction : avant, puis après.
+    await conn.execute("PRAGMA foreign_keys=OFF")
+    try:
+        async with transaction(conn):
+            await conn.execute("UPDATE project SET id = ? WHERE id = ?", (project_id, row[0]))
+            for table in (
+                "source_document",
+                "plan",
+                "code_execution",
+                "task",
+                "consent",
+                "model_config",
+            ):
+                await conn.execute(f"UPDATE {table} SET project_id = ?", (project_id,))
+    finally:
+        await conn.execute("PRAGMA foreign_keys=ON")
+    logger.info("Projet renuméroté %s dans son fichier", project_id)
+
+
 async def checkpoint(conn: aiosqlite.Connection) -> None:
     """Replie le WAL dans le fichier principal et le tronque.
 

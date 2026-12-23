@@ -16,6 +16,7 @@ n'existe qu'à la frontière n'est pas un contrôle, c'est une politesse.
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 
 import aiosqlite
@@ -66,9 +67,17 @@ async def save_tree(
             version = int((await lecture.fetchone())[0]) + 1
 
         cur = await conn.execute(
-            "INSERT INTO plan (project_id, problematique, status, version, created_at)"
-            " VALUES (?, ?, ?, ?, ?)",
-            (project_id, tree.problematique, str(status), version, _now()),
+            "INSERT INTO plan (project_id, problematique, status, version, created_at,"
+            " research_questions_json, methodology_note) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                project_id,
+                tree.problematique,
+                str(status),
+                version,
+                _now(),
+                json.dumps(tree.research_questions, ensure_ascii=False),
+                tree.methodology_note,
+            ),
         )
         plan_id = int(cur.lastrowid or 0)
         await _insert_nodes(conn, plan_id, tree.nodes, parent_id=None, level=1)
@@ -104,7 +113,8 @@ async def _insert_nodes(
 
 async def current_plan(conn: aiosqlite.Connection, project_id: int) -> PlanOut | None:
     async with conn.execute(
-        "SELECT id, problematique, status, version, created_at FROM plan"
+        "SELECT id, problematique, status, version, created_at, research_questions_json,"
+        " methodology_note FROM plan"
         " WHERE project_id = ? ORDER BY version DESC LIMIT 1",
         (project_id,),
     ) as cur:
@@ -118,9 +128,11 @@ async def _build_plan_out(conn: aiosqlite.Connection, row: aiosqlite.Row) -> Pla
     plan_id = int(row[0])
     async with conn.execute(
         "SELECT n.id, n.parent_id, n.ordinal, n.level, n.title, n.objective, n.target_words,"
-        " (SELECT s.status FROM draft_section s WHERE s.plan_node_id = n.id"
-        "  ORDER BY s.version DESC LIMIT 1)"
-        " FROM plan_node n WHERE n.plan_id = ? ORDER BY n.level, n.parent_id, n.ordinal",
+        " s.status, s.id, s.quality_score"
+        " FROM plan_node n LEFT JOIN draft_section s ON s.id ="
+        "  (SELECT d.id FROM draft_section d WHERE d.plan_node_id = n.id"
+        "   ORDER BY d.version DESC LIMIT 1)"
+        " WHERE n.plan_id = ? ORDER BY n.level, n.parent_id, n.ordinal",
         (plan_id,),
     ) as cur:
         lignes = await cur.fetchall()
@@ -137,6 +149,8 @@ async def _build_plan_out(conn: aiosqlite.Connection, row: aiosqlite.Row) -> Pla
             objective=str(ligne[5] or ""),
             target_words=int(ligne[6] or 0),
             section_status=SectionStatus(str(ligne[7])) if ligne[7] else None,
+            section_id=ligne[8],
+            quality_score=ligne[9],
         )
         par_id[noeud.id] = noeud
         if noeud.parent_id is None:
@@ -153,6 +167,8 @@ async def _build_plan_out(conn: aiosqlite.Connection, row: aiosqlite.Row) -> Pla
         version=int(row[3]),
         status=PlanStatus(str(row[2])),
         problematique=str(row[1]),
+        research_questions=json.loads(row[5] or "[]"),
+        methodology_note=str(row[6] or ""),
         nodes=racines,
         validated_at=validated_at,
     )

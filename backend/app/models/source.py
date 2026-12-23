@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.agents.state import WorkflowState
 
@@ -43,6 +43,30 @@ class SourceDocument(BaseModel):
     # Hors contrat : signale qu'un import a rencontré une source déjà
     # présente, plutôt que d'en créer un doublon silencieux.
     duplicate: bool = False
+
+
+class SourceUpdate(BaseModel):
+    """Correction de la fiche par l'auteur. Un champ absent n'est pas touché."""
+
+    kind: SourceKind | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=1000)
+    authors: str | None = Field(default=None, max_length=4000)
+    year: int | None = Field(default=None, ge=1000, le=2200)
+    doi: str | None = Field(default=None, max_length=300)
+    url: str | None = Field(default=None, max_length=2000)
+    venue: str | None = Field(default=None, max_length=500)
+    is_preprint: bool | None = None
+
+    @model_validator(mode="after")
+    def _coherence(self) -> SourceUpdate:
+        # `None` efface un champ facultatif ; ces trois-là sont obligatoires en base.
+        for champ in ("kind", "title", "is_preprint"):
+            if champ in self.model_fields_set and getattr(self, champ) is None:
+                raise ValueError(f"« {champ} » ne peut pas être vide.")
+        # Les deux champs disent la même chose : le type choisi fait foi.
+        if self.kind is not None:
+            self.is_preprint = self.kind is SourceKind.PREPRINT
+        return self
 
 
 class SearchRequest(BaseModel):

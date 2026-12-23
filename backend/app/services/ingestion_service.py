@@ -114,8 +114,9 @@ async def ingest_project(
         derniere_erreur: Exception | None = None
         for essai in range(1, MAX_ATTEMPTS + 1):
             try:
-                document = extract(Path(chemin))
-                chunks = chunk_document(document)
+                # Hors de la boucle : un PDF long y suspendrait toute l'interface.
+                document = await asyncio.to_thread(extract, Path(chemin))
+                chunks = await asyncio.to_thread(chunk_document, document)
                 if not chunks:
                     raise ValueError("aucun chunk produit : document vide après extraction")
                 total_chunks += await _index_source(conn, source_id, chunks, service)

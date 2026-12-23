@@ -15,6 +15,8 @@ action explicite de l'utilisateur, hors de ce périmètre.
 
 from __future__ import annotations
 
+import asyncio
+import json
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
@@ -44,12 +46,17 @@ def _stamp() -> str:
     return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
+_creation = asyncio.Lock()
+
+
 async def create(payload: ProjectCreate) -> Project:
     settings = get_settings()
     settings.projects_dir.mkdir(parents=True, exist_ok=True)
 
-    async with registry.connect_registry() as reg:
+    # Deux créations simultanées obtiendraient le même identifiant.
+    async with _creation, registry.connect_registry() as reg:
         slug = await registry.unique_slug(reg, payload.name)
+        project_id = await registry.next_id(reg)
         db_path = settings.projects_dir / f"{slug}.sqlite"
 
         created_file = False
@@ -67,11 +74,12 @@ async def create(payload: ProjectCreate) -> Project:
                 # 6. journalisation — dans la même transaction que l'écriture
                 # métier qu'elle décrit (ADR-009).
                 async with transaction(conn):
-                    cur = await conn.execute(
-                        "INSERT INTO project (name, subject, discipline, language,"
+                    await conn.execute(
+                        "INSERT INTO project (id, name, subject, discipline, language,"
                         " academic_level, target_words, created_at, updated_at)"
-                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (
+                            project_id,
                             payload.name,
                             payload.subject,
                             payload.discipline,
@@ -82,7 +90,6 @@ async def create(payload: ProjectCreate) -> Project:
                             _now(),
                         ),
                     )
-                    project_id = int(cur.lastrowid or 0)
                     await conn.execute(
                         "INSERT INTO model_config (project_id, llm_model, embedding_model,"
                         " embedding_dim, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -105,7 +112,7 @@ async def create(payload: ProjectCreate) -> Project:
                 await conn.close()
 
             # 5. Entrée du registre, une fois le fichier valide.
-            ref = await registry.register(reg, slug, payload.name, db_path)
+            ref = await registry.register(reg, slug, payload.name, db_path, project_id)
         except Exception:
             if created_file:
                 _discard(db_path)
@@ -143,8 +150,8 @@ async def get(project_id: int) -> Project:
         row = await cur.fetchone()
     if row is None:
         raise ProjectNotFoundError.unknown(project_id)
-    # L'identifiant exposé est celui du REGISTRE : la ligne `project` vaut 1
-    # dans chaque fichier, elle n'identifie rien globalement.
+    # L'identifiant exposé est celui du REGISTRE ; `align_project_id` y aligne
+    # la ligne du fichier à l'ouverture.
     return Project(
         id=ref.id,
         name=str(row[1]),
@@ -188,6 +195,22 @@ async def update(project_id: int, payload: ProjectUpdate) -> Project:
             async with registry.connect_registry() as reg:
                 await registry.rename(reg, project_id, champs["name"])
     return await get(project_id)
+
+
+async def get_layout(project_id: int) -> dict | None:
+    conn, _ = await _conn_for(project_id)
+    async with conn.execute("SELECT ui_layout_json FROM project LIMIT 1") as cur:
+        row = await cur.fetchone()
+    return json.loads(row[0]) if row and row[0] else None
+
+
+async def set_layout(project_id: int, layout: dict | None) -> None:
+    conn, _ = await _conn_for(project_id)
+    async with transaction(conn):
+        await conn.execute(
+            "UPDATE project SET ui_layout_json = ?",
+            (json.dumps(layout) if layout is not None else None,),
+        )
 
 
 async def delete(project_id: int) -> Path:

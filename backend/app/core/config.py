@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     api_prefix: str = "/api/v1"
     version: str = "0.3.1"
     log_level: str = "INFO"
+    # Interface compilée (`ng build`), servie par le même processus : une seule
+    # origine, donc aucun CORS à ouvrir. Absente, l'API fonctionne sans elle.
+    frontend_dir: Path = Field(
+        default=Path(__file__).resolve().parents[3] / "frontend" / "dist" / "frontend" / "browser"
+    )
 
     # --- Stockage --------------------------------------------------------
     # ADR-001 : un fichier .sqlite par projet, rien d'autre.

@@ -93,11 +93,33 @@ async def unique_slug(conn: aiosqlite.Connection, name: str) -> str:
     return f"{base}-{n}"
 
 
-async def register(conn: aiosqlite.Connection, slug: str, name: str, db_path: Path) -> ProjectRef:
+async def next_id(conn: aiosqlite.Connection) -> int:
+    """Identifiant du prochain projet, jamais celui d'un projet supprimé.
+
+    SQLite réattribue le plus grand identifiant libéré. Les livraisons et les
+    figures d'un projet mis en corbeille restent sur le disque sous le leur :
+    le projet suivant en aurait hérité.
+    """
+    async with conn.execute("SELECT COALESCE(MAX(id), 0) FROM project_ref") as cur:
+        pris = [int((await cur.fetchone())[0])]
+    data_dir = get_settings().data_dir
+    for racine in (data_dir / "exports", data_dir / "artifacts"):
+        if racine.is_dir():
+            pris.extend(int(p.name) for p in racine.iterdir() if p.name.isdigit())
+    return max(pris) + 1
+
+
+async def register(
+    conn: aiosqlite.Connection,
+    slug: str,
+    name: str,
+    db_path: Path,
+    project_id: int | None = None,
+) -> ProjectRef:
     now = datetime.now(UTC).isoformat()
     cur = await conn.execute(
-        "INSERT INTO project_ref (slug, name, db_path, created_at) VALUES (?, ?, ?, ?)",
-        (slug, name, str(db_path), now),
+        "INSERT INTO project_ref (id, slug, name, db_path, created_at) VALUES (?, ?, ?, ?, ?)",
+        (project_id, slug, name, str(db_path), now),
     )
     await conn.commit()
     return ProjectRef(
