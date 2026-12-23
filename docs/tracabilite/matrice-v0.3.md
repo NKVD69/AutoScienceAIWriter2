@@ -55,7 +55,7 @@ Relie exigences du cahier des charges V3 → décisions d'architecture (ADR) →
 | Tableau de bord d'avancement | — | US-DASH-001 | P1 | À implémenter |
 | Mode pipeline automatique | §5.2 | US-WORKFLOW-001 | P1 | À implémenter |
 | Mode pas à pas | §5.2 | US-201 | P0 | **Livrée** |
-| Interface IDE à panneaux | §2 | US-801 | P1 | À implémenter |
+| Interface : quatre espaces, panneaux en option | §2 | US-801 | P1 | Livrée |
 | Éditeur `.qmd` | §9.1 | US-UI-002 | P1 | À implémenter |
 | Versioning et comparaison | — | US-UI-004 | P2 | Non planifié |
 | Commentaires et annotations | — | US-UI-005 | P2 | Non planifié |
@@ -150,7 +150,7 @@ Relie exigences du cahier des charges V3 → décisions d'architecture (ADR) →
 | Étendue anti-plagiat choisie par l'utilisateur | ADR-010 amendé | §11.4 | US-601 | `test_scope_selected_per_request`, `test_scope_not_remembered_between_requests` |
 | Aperçu confirmé avant transmission | ADR-010 amendé | §11.4 | US-601 | `test_no_send_without_confirmation_on_displayed_text` |
 | Dégradation propre sans consentement | ADR-010 | §11.3 | US-BIBLIO-001 | `test_graceful_degradation_without_consent` |
-| Angular, Dockview, Signals | ADR-011 | §2 | US-801 | `test_layout_persisted_per_project`, `test_sse_stream_to_signal_bridge` |
+| Angular, Dockview, Signals | ADR-011 | §2 | US-801 | `test_interface_api.py`, `frontend/src/**/*.spec.ts` |
 | Pas de Docker | ADR-012 | §1 | Transverse | Absence de `Dockerfile` contrôlée en CI |
 | Embeddings CPU hors Ollama | ADR-013 | §6.4 | **US-005** | `test_embeddings_do_not_use_vram` — VRAM mesurée à +0 Mo |
 | Préfixes nomic | ADR-013 | §6.4 | US-005 | `test_nomic_prefixes_applied` |
@@ -183,7 +183,7 @@ Relie exigences du cahier des charges V3 → décisions d'architecture (ADR) →
 | US-EXPORT-003 | Déclaration d'usage de l'IA | P1 | US-701, US-502 | ✅ `PROMPT-US-EXPORT-003.md` | Prêt |
 | US-601 | Anti-plagiat avec consentement | P1 | US-502 | ✅ `PROMPT-US-601.md` | Prêt |
 | US-701 | Journal d'audit | P0 | US-001 | ✅ `PROMPT-US-701.md` | **Livrée** |
-| US-801 | Layout IDE Angular | P1 | API v1 | ✅ `PROMPT-US-801.md` | Prêt |
+| US-801 | Layout IDE Angular | P1 | API v1 | ✅ `PROMPT-US-801.md` | Livrée |
 | US-AUTH-001 | Rôles locaux | P1 | US-101 | ✅ `PROMPT-US-AUTH-001.md` | Prêt |
 | US-DATA-001 | Dépôt de datasets | P1 | US-004 | ✅ `PROMPT-US-DATA-001.md` | Prêt |
 | US-IMPORT-001 | Import DOI/BibTeX | P1 | US-BIBLIO-001 | ✅ `PROMPT-US-IMPORT-001.md` | Prêt |

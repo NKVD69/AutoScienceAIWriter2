@@ -1,0 +1,480 @@
+<div class="trois">
+  <nav aria-label="Plan">
+    <div class="colle">
+      <button
+        type="button"
+        class="lien plan"
+        [attr.aria-current]="store.nodeId() === null ? 'true' : null"
+        (click)="espace.go('manuscrit')"
+      >
+        Plan du mémoire
+      </button>
+      @for (c of projet.chapters(); track c.number) {
+        <h2>{{ c.number }}. {{ c.title }}</h2>
+        <ul>
+          @for (s of c.sections; track s.node.id) {
+            <li>
+              <button
+                type="button"
+                [attr.aria-current]="s.node.id === store.nodeId() ? 'true' : null"
+                (click)="espace.go('manuscrit', s.node.id)"
+              >
+                <span>{{ s.number }} {{ s.node.title }}</span>
+                <span class="discret">{{ etat(s) }}</span>
+              </button>
+            </li>
+          }
+        </ul>
+      }
+    </div>
+  </nav>
+
+  @if (store.nodeId() === null) {
+    <main class="texte large">
+      @if (projet.plan()) {
+        <app-plan-editor />
+      } @else if (projet.noPlan()) {
+        <h1>Pas encore de plan</h1>
+        <p>
+          Le manuscrit s’ouvre avec le plan. Commencez par réunir vos sources, puis demandez un
+          plan.
+        </p>
+        <button type="button" (click)="espace.go('aujourdhui')">Voir les étapes</button>
+      } @else {
+        <app-notice [error]="projet.planError()" />
+      }
+    </main>
+  } @else {
+    <main class="texte">
+      <div class="colonne">
+        @if (store.node(); as n) {
+          @if (travail(); as t) {
+            <p class="bandeau" role="status">
+              @if (t.status === 'queued') {
+                Cette section est dans la file.
+              } @else if (t.step === 'reviewing') {
+                Relecture en cours.
+              } @else {
+                Rédaction en cours : {{ t.words }} mots sur {{ t.target_words }} visés.
+              }
+              @if (store.current()) {
+                Le texte ci-dessous est la version précédente.
+              }
+            </p>
+          }
+          @if (store.current(); as o) {
+            <div class="discret reperes">
+              <span>
+                {{ mots() }} mots sur {{ n.node.target_words }} · version {{ o.section.version }},
+                {{ origine[o.section.origin] }}
+              </span>
+              @if (o.section.status === 'VALIDATED') {
+                <span class="validee">Validée</span>
+              }
+              @if (o.versions.length > 1) {
+                <button type="button" class="lien" (click)="ouvrirVersions()">
+                  Comparer les versions
+                </button>
+              }
+            </div>
+          }
+          <h1>{{ n.number }} {{ n.node.title }}</h1>
+        }
+
+        @if (store.edit() !== null) {
+          <label for="retouche">Texte de la section, en Quarto Markdown</label>
+          <textarea
+            id="retouche"
+            class="retouche"
+            spellcheck="true"
+            lang="fr"
+            [ngModel]="store.edit()"
+            (ngModelChange)="store.setEdit($event)"
+          ></textarea>
+          <p class="discret">
+            Les passages entre crochets, comme [&#64;src3_2021_filtration], sont les citations. En
+            effacer une vous demandera de confirmer son retrait. L’ancien texte reste dans les
+            versions.
+          </p>
+          <div class="actions">
+            <button
+              type="button"
+              class="principal"
+              [disabled]="geste.busy() || !store.edit()?.trim()"
+              (click)="enregistrer()"
+            >
+              Enregistrer une nouvelle version
+            </button>
+            <button type="button" (click)="store.setEdit(null)">Abandonner la retouche</button>
+          </div>
+        } @else if (volet() === 'versions' && store.compared()) {
+          <p class="discret">
+            Ce qui a changé depuis la version {{ store.compared()?.version }} : les ajouts sont
+            soulignés, les retraits sont barrés.
+          </p>
+          @if (differences(); as parts) {
+            <div class="prose brut">
+              @for (p of parts; track $index) {
+                @switch (p.type) {
+                  @case ('added') {
+                    <ins>{{ p.text }}</ins>
+                  }
+                  @case ('removed') {
+                    <del>{{ p.text }}</del>
+                  }
+                  @default {
+                    <span>{{ p.text }}</span>
+                  }
+                }
+              }
+            </div>
+          } @else {
+            <p>Ces versions sont trop longues pour être comparées mot à mot. Voici l’ancienne :</p>
+            <div class="prose brut">{{ store.compared()?.content_qmd }}</div>
+          }
+        } @else if (store.current(); as o) {
+          <div class="prose">
+            @for (b of blocs(); track $index) {
+              <div
+                [class]="b.type"
+                [attr.role]="b.type === 'heading' ? 'heading' : null"
+                [attr.aria-level]="b.type === 'heading' ? 2 : null"
+              >
+                @for (s of b.segments; track $index) {
+                  @if (s.claimId !== null) {
+                    <span
+                      role="button"
+                      tabindex="0"
+                      [class]="'affirmation n-' + s.kind"
+                      [class.choisie]="s.claimId === phrase()?.id"
+                      [attr.aria-pressed]="s.claimId === phrase()?.id"
+                      (click)="choisir(s.claimId)"
+                      (keydown.enter)="choisir(s.claimId)"
+                      (keydown.space)="choisir(s.claimId); $event.preventDefault()"
+                    >
+                      @for (p of s.pieces; track $index) {
+                        @switch (p.type) {
+                          @case ('cite') {
+                            <span class="cite">{{ citation(p) }}</span>
+                          }
+                          @case ('strong') {
+                            <strong>{{ p.text }}</strong>
+                          }
+                          @case ('em') {
+                            <em>{{ p.text }}</em>
+                          }
+                          @case ('code') {
+                            <code>{{ p.text }}</code>
+                          }
+                          @default {
+                            {{ p.text }}
+                          }
+                        }
+                      }
+                    </span>
+                  } @else {
+                    <span>
+                      @for (p of s.pieces; track $index) {
+                        @switch (p.type) {
+                          @case ('cite') {
+                            <span class="cite">{{ citation(p) }}</span>
+                          }
+                          @case ('strong') {
+                            <strong>{{ p.text }}</strong>
+                          }
+                          @case ('em') {
+                            <em>{{ p.text }}</em>
+                          }
+                          @case ('code') {
+                            <code>{{ p.text }}</code>
+                          }
+                          @default {
+                            {{ p.text }}
+                          }
+                        }
+                      }
+                    </span>
+                  }
+                }
+              </div>
+            }
+          </div>
+          @if (o.claims.length) {
+            <div class="legende" aria-label="Légende des soulignements" role="group">
+              <span class="n-sourced">sourcée</span>
+              <span class="n-synthesis">synthèse</span>
+              <span class="n-hypothesis">hypothèse</span>
+              <span class="n-limitation">limite</span>
+            </div>
+          }
+        } @else if (store.error()?.type === 'not_found') {
+          @if (store.node(); as n) {
+            <p>{{ n.node.objective }}</p>
+            <p class="discret">
+              Cette section n’est pas rédigée. Longueur visée : {{ n.node.target_words }} mots,
+              environ {{ minutes(n.node.target_words) }} min de calcul.
+            </p>
+            @if (!travail()) {
+              <button
+                type="button"
+                class="principal"
+                [disabled]="!projet.planReady() || geste.busy()"
+                (click)="rediger()"
+              >
+                Ajouter à la file
+              </button>
+              @if (!projet.planReady()) {
+                <p class="discret">Validez d’abord le plan.</p>
+              }
+            }
+          }
+        } @else {
+          <app-notice [error]="store.error()" />
+        }
+        <app-notice [error]="geste.error()" />
+      </div>
+    </main>
+
+    @if (store.current(); as o) {
+      <aside #cote aria-label="À propos du texte">
+        <div class="colle">
+          @for (c of store.pendingCitations(); track c.id) {
+            <section class="cadre">
+              <h2>Une citation retirée du texte</h2>
+              <p>
+                Votre retouche a supprimé {{ referenceDe(c.source_id) }}. Que faut-il en faire ?
+              </p>
+              <div class="actions">
+                <button type="button" [disabled]="geste.busy()" (click)="retirer(c.id)">
+                  Confirmer le retrait
+                </button>
+                @if (o.versions.length > 1) {
+                  <button type="button" (click)="ouvrirVersions()">Reprendre une version</button>
+                }
+              </div>
+              <p class="discret">
+                Tant qu’elle n’est pas réglée, elle bloque la validation et la livraison. Si vous
+                l’avez remise à la main, seule une réécriture ou une version antérieure peut la
+                revérifier.
+              </p>
+            </section>
+          }
+
+          @switch (volet()) {
+            @case ('remarques') {
+              <section>
+                <h2>Remarques de la relecture</h2>
+                @if (o.review; as r) {
+                  <p class="discret">
+                    Note {{ r.overall_score }} sur 100. C’est un avis de la machine, pas une
+                    autorisation.
+                  </p>
+                  <ul class="remarques">
+                    @for (f of remarques(); track $index) {
+                      <li>
+                        <div class="fort">{{ gravite[f.severity] }}</div>
+                        <blockquote>« {{ f.excerpt }} »</blockquote>
+                        <p>{{ f.message }}</p>
+                        @if (f.suggestion) {
+                          <p class="discret">Proposition : {{ f.suggestion }}</p>
+                        }
+                      </li>
+                    } @empty {
+                      <li>Aucune remarque.</li>
+                    }
+                  </ul>
+                }
+              </section>
+            }
+            @case ('versions') {
+              <section>
+                <h2>Versions</h2>
+                <app-notice [error]="store.compareError()" />
+                <ul class="versions">
+                  @for (v of o.versions; track v.id) {
+                    <li>
+                      <div class="fort">
+                        Version {{ v.version }}{{ $first ? ', actuelle' : '' }}
+                      </div>
+                      <div class="discret">
+                        {{ v.words }} mots, {{ origine[v.origin] }}<br />{{ date(v) }}
+                      </div>
+                      @if (!$first) {
+                        <div class="actions">
+                          <button
+                            type="button"
+                            class="lien"
+                            [attr.aria-pressed]="store.compared()?.id === v.id"
+                            (click)="store.compare(v.id)"
+                          >
+                            Comparer
+                          </button>
+                          <button
+                            type="button"
+                            class="lien"
+                            [disabled]="geste.busy()"
+                            (click)="reprendre(v.id)"
+                          >
+                            Reprendre cette version
+                          </button>
+                        </div>
+                      }
+                    </li>
+                  }
+                </ul>
+                <p class="discret">
+                  Reprendre une version en crée une nouvelle. Rien n’est effacé.
+                </p>
+              </section>
+            }
+            @case ('reecrire') {
+              <section class="pile">
+                <h2>Réécrire la section</h2>
+                @if (importantes()) {
+                  <label class="case">
+                    <input
+                      type="checkbox"
+                      [ngModel]="avecRemarques()"
+                      (ngModelChange)="avecRemarques.set($event)"
+                    />
+                    Traiter
+                    {{ pluriel(importantes(), 'remarque importante', 'remarques importantes') }}
+                  </label>
+                }
+                <div>
+                  <label for="consigne">Votre consigne (facultatif)</label>
+                  <textarea
+                    id="consigne"
+                    rows="4"
+                    maxlength="4000"
+                    [ngModel]="consigne()"
+                    (ngModelChange)="consigne.set($event)"
+                  ></textarea>
+                </div>
+                <p class="discret">
+                  Une nouvelle version sera écrite. Celle-ci reste disponible. Environ
+                  {{ minutes(store.node()?.node?.target_words ?? 0) }} min de calcul.
+                </p>
+                <div class="actions">
+                  <button
+                    type="button"
+                    class="principal"
+                    [disabled]="!projet.planReady() || geste.busy()"
+                    (click)="reecrire()"
+                  >
+                    Ajouter à la file
+                  </button>
+                  <button type="button" (click)="volet.set('phrase')">Annuler</button>
+                </div>
+                @if (!projet.planReady()) {
+                  <p class="discret">Validez d’abord le plan.</p>
+                }
+              </section>
+            }
+            @default {
+              @if (phrase(); as p) {
+                <section class="phrase">
+                  <h2>{{ natures[p.kind].nom }}</h2>
+                  <p>{{ natures[p.kind].sens }}</p>
+                  @if (p.start === null) {
+                    <blockquote>« {{ p.text }} »</blockquote>
+                  }
+                  @for (s of p.sources; track s.chunk_id) {
+                    <div class="cadre extrait">
+                      <blockquote>« {{ s.excerpt }} »</blockquote>
+                      <div class="discret">
+                        {{ reference(s) }}{{ pages(s)
+                        }}{{ s.is_preprint ? '. Prépublication' : '' }}
+                      </div>
+                      <a [href]="lienSource(s)" target="_blank" rel="noopener">Ouvrir la source</a>
+                    </div>
+                  } @empty {
+                    @if (p.kind === 'sourced') {
+                      <p class="discret">L’extrait d’origine n’est plus dans la base du projet.</p>
+                    }
+                  }
+                </section>
+              } @else {
+                <section>
+                  <h2>D’où vient chaque phrase</h2>
+                  @if (o.claims.length) {
+                    <p>
+                      Choisissez une phrase soulignée pour voir sur quoi elle repose. Le
+                      soulignement dit ce que la machine a déclaré ; c’est à vous de juger.
+                    </p>
+                  } @else {
+                    <p>La nature des phrases n’a pas été enregistrée pour cette version.</p>
+                  }
+                </section>
+              }
+              @if (horsTexte().length) {
+                <details>
+                  <summary>
+                    {{
+                      pluriel(
+                        horsTexte().length,
+                        'affirmation non repérée',
+                        'affirmations non repérées'
+                      )
+                    }}
+                  </summary>
+                  <p class="discret">
+                    Déclarées par la machine, mais absentes du texte sous cette forme exacte. Elles
+                    ne sont donc pas soulignées.
+                  </p>
+                  <ul class="absentes">
+                    @for (c of horsTexte(); track c.id) {
+                      <li>
+                        <button type="button" class="lien" (click)="choisir(c.id)">
+                          {{ c.text }}
+                        </button>
+                        <span class="discret">{{ natures[c.kind].nom }}</span>
+                      </li>
+                    }
+                  </ul>
+                </details>
+              }
+            }
+          }
+          @if (volet() !== 'phrase' && volet() !== 'reecrire') {
+            <button type="button" class="lien" (click)="volet.set('phrase')">
+              Revenir au texte
+            </button>
+          }
+        </div>
+      </aside>
+    }
+  }
+</div>
+
+@if (store.nodeId() !== null && store.edit() === null) {
+  @if (store.current(); as o) {
+    <footer>
+      <div class="actions">
+        @if (o.review) {
+          <button type="button" (click)="volet.set('remarques')">
+            Lire les remarques ({{ remarques().length }})
+          </button>
+        } @else {
+          <button type="button" [disabled]="!!travail() || geste.busy()" (click)="relire()">
+            Faire relire
+          </button>
+        }
+        <button type="button" [disabled]="!!travail()" (click)="volet.set('reecrire')">
+          Réécrire
+        </button>
+        <button type="button" (click)="store.startEdit()">Retoucher le texte</button>
+      </div>
+      @if (o.section.status !== 'VALIDATED') {
+        <app-human-gate
+          label="Valider la section"
+          [engagement]="engagement()"
+          [blocked]="store.pendingCitations().length > 0 || !!travail()"
+          [action]="valider"
+        />
+      } @else {
+        <p>Vous avez validé cette version. La retoucher demandera une nouvelle validation.</p>
+      }
+    </footer>
+  }
+}

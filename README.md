@@ -208,6 +208,20 @@ résolvent pas, et le rapport les liste explicitement.
 
 L'API est liée à la boucle locale et n'est jamais exposée sur le réseau.
 
+### Interface
+
+Node 22 ou plus récent est nécessaire pour la compiler, une seule fois et après
+chaque mise à jour :
+
+```bash
+cd frontend
+npm ci
+npm run build
+```
+
+Le service sert ensuite l'interface à l'adresse <http://127.0.0.1:8000>. Pour la
+développer, voir [`frontend/README.md`](frontend/README.md).
+
 ## Vérifications
 
 ```bash
@@ -252,6 +266,7 @@ Quarto — sort en code 2 : ce n'est pas un échec. Un script qui sort en 1 en e
 | US-502 | Export Quarto multi-format, journal analysé | livrée |
 | US-004 | Bac à sable à deux niveaux, Wasm et natif contraint | livrée |
 | US-401 | Agent d'analyse, figures reproductibles, artefacts | livrée (roues scientifiques à vendoriser) |
+| US-801 | Interface Angular : Aujourd'hui, Sources, Manuscrit, Livraison | livrée |
 
 Chemin critique complet et ordre de traitement : [`docs/plan-execution.md`](docs/plan-execution.md).
 

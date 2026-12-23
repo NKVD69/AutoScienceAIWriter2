@@ -1,5 +1,8 @@
 # Prompt d'implémentation — US-801 (layout IDE Angular, Dockview et Signals)
 
+> **Livrée le 2026-12-23 avec une autre disposition par défaut.** Voir l'amendement de
+> [ADR-011](../adr/ADR-011-frontend-angular-dockview-signals.md), qui prévaut sur ce prompt.
+
 Section US-801 de `docs/prompts/03-story-prompts.md`.
 Dernier bloc structurant du dossier. Conforme au Backlog V0.3, aux Spécifications V0.3 §2 et à ADR-011.
 
